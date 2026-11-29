@@ -1,0 +1,269 @@
+using <0.6>
+
+!! gameframe - CLI. Port crate'a `gameframe-cli` (clap) na reczny parser argumentow.
+!! Flagi globalne mozna podawac w dowolnym miejscu; komenda domyslna: start.
+get <work:util>
+get <work:gpu>
+get <work:conf>
+get <work:core>
+get <std:io> import <file_readable>
+get <std:process> import <run_command_inherit_ok>
+
+fun gf_version() -> Str [
+    end "0.5.0"
+]
+
+fun gf_help() [
+    log("gameframe " + gf_version() + " - kompozytor trybu gier (HackerScript + volcan/Louvre)")
+    log("")
+    log("UZYCIE: gameframe [OPCJE] [KOMENDA]")
+    log("")
+    log("KOMENDY:")
+    log("  start [--exec CMD]        uruchom sesje (domyslna)")
+    log("  stop                      zatrzymaj dzialajaca sesje")
+    log("  status                    pokaz stan sesji")
+    log("  gpu-info                  pokaz wykryte GPU")
+    log("  config dump|edit|reset|path")
+    log("")
+    log("OPCJE:")
+    log("  --gpu VENDOR              wymus producenta (amd|nvidia|intel|software)")
+    log("  --fps-cap N               podpowiedz limitu FPS dla gier (0 = brak)")
+    log("  --hdr                     (ignorowane: Louvre nie ma HDR)")
+    log("  --vrr on|off              (ignorowane: Louvre nie ma VRR)")
+    log("  --drm-device PATH         urzadzenie DRM (tylko log)")
+    log("  --scale F                 skala wyjscia")
+    log("  --mode WxH@HZ             preferowany tryb")
+    log("  --xwayland                wlacz XWayland")
+    log("  --no-xwayland             wylacz XWayland")
+    log("  -v, -vv                   gadatliwosc")
+    log("  -h, --help   -V, --version")
+    end
+]
+
+struct GfArgs [
+    cfg: GfConfig,
+    command: Str,
+    sub: Str,
+    exec: Str,
+    help: Bool,
+    version: Bool,
+    bad: Str
+]
+
+!! Przetwarza jeden argument; zwraca, ile dodatkowych argumentow zuzyl (0 lub 1).
+fun gf_arg(a: GfArgs, t: Str, nxt: Str) -> Int [
+    let c = a.cfg
+    if t == "--gpu" [
+        a.cfg = gf_cfg_set(c, "gpu.vendor", nxt)
+        end 1
+    ]
+    if t == "--fps-cap" [
+        a.cfg = gf_cfg_set(c, "display.fps_cap", nxt)
+        end 1
+    ]
+    if t == "--hdr" [
+        a.cfg = gf_cfg_set(c, "display.hdr", "true")
+        end 0
+    ]
+    if t == "--vrr" [
+        a.cfg = gf_cfg_set(c, "display.vrr", nxt)
+        end 1
+    ]
+    if t == "--drm-device" [
+        a.cfg = gf_cfg_set(c, "gpu.drm_device", nxt)
+        end 1
+    ]
+    if t == "--scale" [
+        a.cfg = gf_cfg_set(c, "display.scale", nxt)
+        end 1
+    ]
+    if t == "--mode" [
+        a.cfg = gf_cfg_set(c, "display.preferred_mode", nxt)
+        end 1
+    ]
+    if t == "--xwayland" [
+        a.cfg = gf_cfg_set(c, "session.xwayland", "true")
+        end 0
+    ]
+    if t == "--no-xwayland" [
+        a.cfg = gf_cfg_set(c, "session.xwayland", "false")
+        end 0
+    ]
+    if t == "--exec" [
+        a.exec = nxt
+        end 1
+    ]
+    if t == "-v" [
+        a.cfg = gf_cfg_set(c, "general.verbose", "1")
+        end 0
+    ]
+    if t == "-vv" [
+        a.cfg = gf_cfg_set(c, "general.verbose", "2")
+        end 0
+    ]
+    if t == "-h" or t == "--help" [
+        a.help = true
+        end 0
+    ]
+    if t == "-V" or t == "--version" [
+        a.version = true
+        end 0
+    ]
+    if gf_starts_with(t, "-") [
+        a.bad = t
+        end 0
+    ]
+    if a.command == "" [
+        a.command = t
+        end 0
+    ]
+    if a.sub == "" [
+        a.sub = t
+        end 0
+    ]
+    a.bad = t
+    end 0
+]
+
+fun gf_parse_args(argv: List<Str>, base: GfConfig) -> GfArgs [
+    let a = GfArgs(base.clone(), "", "", "", false, false, "")
+    let i = 0
+    while i < argv.len() [
+        let t: Str = argv[i].clone()
+        let nxt = ""
+        if i + 1 < argv.len() [
+            nxt = argv[i + 1].clone()
+        ]
+        i = i + 1 + gf_arg(a, t, nxt)
+    ]
+    end a
+]
+
+fun gf_cmd_status() -> Int [
+    let pid = gf_session_pid()
+    if pid > 0 [
+        log("gameframe: dziala (PID " + (pid as Str) + ")")
+        end 0
+    ]
+    log("gameframe: nie dziala")
+    end 1
+]
+
+fun gf_cmd_stop() -> Int [
+    let pid = gf_session_pid()
+    if pid <= 0 [
+        log("gameframe: brak dzialajacej sesji")
+        end 1
+    ]
+    gf_stop_request()
+    log("gameframe: wyslano zadanie zatrzymania (PID " + (pid as Str) + ")")
+    end 0
+]
+
+fun gf_cmd_gpu_info() -> Int [
+    let all = gpu_detect_all()
+    if all.len() == 0 [
+        log("Nie wykryto zadnego GPU (/sys/class/drm).")
+        end 1
+    ]
+    let i = 0
+    while i < all.len() [
+        let lines = gpu_describe(all[i].clone())
+        let j = 0
+        while j < lines.len() [
+            log(lines[j].clone())
+            j = j + 1
+        ]
+        log("")
+        i = i + 1
+    ]
+    end 0
+]
+
+fun gf_cmd_config(sub: Str, c: GfConfig) -> Int [
+    let path = gf_config_path()
+    if sub == "path" [
+        log(path)
+        end 0
+    ]
+    if sub == "dump" [
+        log(gf_cfg_dump(c))
+        end 0
+    ]
+    if sub == "reset" [
+        ensure_dir(gf_dirname(path))
+        if write_file_ok(path, gf_cfg_dump(gf_cfg_default())) [
+            log("Zapisano domyslna konfiguracje: " + path)
+            end 0
+        ]
+        log("Nie mozna zapisac: " + path)
+        end 1
+    ]
+    if sub == "edit" [
+        if not file_readable(path) [
+            ensure_dir(gf_dirname(path))
+            write_file_ok(path, gf_cfg_dump(gf_cfg_default()))
+        ]
+        let ed = env_var_or("EDITOR", "vi")
+        let args: List<Str> = []
+        args.push(path)
+        if run_command_inherit_ok(ed, args) [
+            end 0
+        ]
+        end 1
+    ]
+    log("config: oczekiwano dump|edit|reset|path")
+    end 2
+]
+
+fun gf_dirname(p: Str) -> Str [
+    let i = p.len() - 1
+    while i > 0 and p.slice(i, i + 1) != "/" [
+        i = i - 1
+    ]
+    end p.slice(0, i)
+]
+
+fun main() [
+    let argv: List<Str> = args()
+    let base = gf_config_load(gf_config_path())
+    let a = gf_parse_args(argv, base)
+    if a.bad != "" [
+        log("gameframe: nieznany argument: " + a.bad)
+        exit(2)
+    ]
+    if a.help [
+        gf_help()
+        exit(0)
+    ]
+    if a.version [
+        log("gameframe " + gf_version())
+        exit(0)
+    ]
+    let cmd = a.command
+    if cmd == "" or cmd == "start" [
+        let c = a.cfg.clone()
+        if a.exec != "" [
+            c = gf_cfg_set(c, "session.initial_exec", a.exec)
+        ]
+        if c.verbose > 0 [
+            log(gf_cfg_dump(c))
+        ]
+        write_file_ok(gf_effective_path(), gf_cfg_dump(c))
+        exit(gf_run(c))
+    ]
+    if cmd == "stop" [
+        exit(gf_cmd_stop())
+    ]
+    if cmd == "status" [
+        exit(gf_cmd_status())
+    ]
+    if cmd == "gpu-info" [
+        exit(gf_cmd_gpu_info())
+    ]
+    if cmd == "config" [
+        exit(gf_cmd_config(a.sub, a.cfg))
+    ]
+    log("gameframe: nieznana komenda: " + cmd)
+    exit(2)
+]
