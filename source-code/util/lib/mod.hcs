@@ -1,0 +1,303 @@
+fun gf_find(s: Str, needle: Str, from: Int) -> Int [
+    let n = s.len()
+    let m = needle.len()
+    if m == 0 [
+        end from
+    ]
+    let i = from
+    if i < 0 [
+        i = 0
+    ]
+    while i + m <= n [
+        if s.slice(i, i + m) == needle [
+            end i
+        ]
+        i = i + 1
+    ]
+    end -1
+]
+
+fun gf_starts_with(s: Str, prefix: Str) -> Bool [
+    if prefix.len() > s.len() [
+        end false
+    ]
+    end s.slice(0, prefix.len()) == prefix
+]
+
+fun gf_ends_with(s: Str, suffix: Str) -> Bool [
+    if suffix.len() > s.len() [
+        end false
+    ]
+    end s.slice(s.len() - suffix.len(), s.len()) == suffix
+]
+
+fun gf_is_space(c: Str) -> Bool [
+    end c == " " or c == "\t" or c == "\n" or c == "\r"
+]
+
+fun gf_trim(s: Str) -> Str [
+    let a = 0
+    let b = s.len()
+    while a < b and gf_is_space(s.slice(a, a + 1)) [
+        a = a + 1
+    ]
+    while b > a and gf_is_space(s.slice(b - 1, b)) [
+        b = b - 1
+    ]
+    end s.slice(a, b)
+]
+
+fun gf_lower(s: Str) -> Str [
+    let up = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let lo = "abcdefghijklmnopqrstuvwxyz"
+    let out = ""
+    let i = 0
+    while i < s.len() [
+        let c = s.slice(i, i + 1)
+        let k = gf_find(up, c, 0)
+        if k >= 0 [
+            out = out + lo.slice(k, k + 1)
+        ] else [
+            out = out + c
+        ]
+        i = i + 1
+    ]
+    end out
+]
+
+!! Dzieli po separatorze (pusty separator zwraca cala liste jednoelementowa).
+fun gf_split(s: Str, sep: Str) -> List<Str> [
+    let out: List<Str> = []
+    if sep.len() == 0 [
+        out.push(s)
+        end out
+    ]
+    let start = 0
+    let i = gf_find(s, sep, 0)
+    while i >= 0 [
+        out.push(s.slice(start, i))
+        start = i + sep.len()
+        i = gf_find(s, sep, start)
+    ]
+    out.push(s.slice(start, s.len()))
+    end out
+]
+
+fun gf_join(items: List<Str>, sep: Str) -> Str [
+    let out = ""
+    let i = 0
+    while i < items.len() [
+        if i > 0 [
+            out = out + sep
+        ]
+        out = out + items[i].clone()
+        i = i + 1
+    ]
+    end out
+]
+
+!! Usuwa otaczajace cudzyslowy ("x" albo 'x') po przycieciu bialych znakow (TOML).
+fun gf_unquote(s: Str) -> Str [
+    let t = gf_trim(s)
+    if t.len() >= 2 [
+        let f = t.slice(0, 1)
+        let l = t.slice(t.len() - 1, t.len())
+        if (f == "\"" and l == "\"") or (f == "'" and l == "'") [
+            end t.slice(1, t.len() - 1)
+        ]
+    ]
+    end t
+]
+
+!! Cyfra szesnastkowa (0..15) albo -1.
+fun gf_digit(c: Str, base: Int) -> Int [
+    let d = gf_find("0123456789abcdef", gf_lower(c), 0)
+    if d < 0 or d >= base [
+        end -1
+    ]
+    end d
+]
+
+fun gf_parse_base(s: Str, base: Int, fallback: Int) -> Int [
+    let t = gf_trim(s)
+    if t.len() == 0 [
+        end fallback
+    ]
+    let neg = false
+    let i = 0
+    if base == 10 and t.slice(0, 1) == "-" [
+        neg = true
+        i = 1
+    ]
+    if i >= t.len() [
+        end fallback
+    ]
+    let v = 0
+    while i < t.len() [
+        let d = gf_digit(t.slice(i, i + 1), base)
+        if d < 0 [
+            end fallback
+        ]
+        v = v * base + d
+        i = i + 1
+    ]
+    if neg [
+        end 0 - v
+    ]
+    end v
+]
+
+fun gf_int(s: Str, fallback: Int) -> Int [
+    end gf_parse_base(s, 10, fallback)
+]
+
+!! Liczba szesnastkowa z opcjonalnym przedrostkiem 0x ("0x1002" albo "73df").
+fun gf_hex(s: Str, fallback: Int) -> Int [
+    let t = gf_lower(gf_trim(s))
+    if gf_starts_with(t, "0x") [
+        t = t.slice(2, t.len())
+    ]
+    end gf_parse_base(t, 16, fallback)
+]
+
+!! Liczba zmiennoprzecinkowa "1.25" / "-0.5" / "2"; przy bledzie `fallback`.
+fun gf_float(s: Str, fallback: Float) -> Float [
+    let t = gf_trim(s)
+    if t.len() == 0 [
+        end fallback
+    ]
+    let dot = gf_find(t, ".", 0)
+    if dot < 0 [
+        let w = gf_parse_base(t, 10, -999999999)
+        if w == -999999999 [
+            end fallback
+        ]
+        end w as Float
+    ]
+    let ip_s = t.slice(0, dot)
+    let neg = false
+    if gf_starts_with(ip_s, "-") [
+        neg = true
+        ip_s = ip_s.slice(1, ip_s.len())
+    ]
+    let frac_s = t.slice(dot + 1, t.len())
+    let ip = 0
+    if ip_s.len() > 0 [
+        ip = gf_parse_base(ip_s, 10, -1)
+        if ip < 0 [
+            end fallback
+        ]
+    ]
+    let fr = 0.0
+    let scale = 0.1
+    let i = 0
+    while i < frac_s.len() [
+        let d = gf_digit(frac_s.slice(i, i + 1), 10)
+        if d < 0 [
+            end fallback
+        ]
+        fr = fr + (d as Float) * scale
+        scale = scale / 10.0
+        i = i + 1
+    ]
+    let r = (ip as Float) + fr
+    if neg [
+        end 0.0 - r
+    ]
+    end r
+]
+
+!! Liczba z `decimals` miejscami po przecinku, np. gf_fixed(59.94, 1) = "59.9".
+fun gf_fixed(v: Float, decimals: Int) -> Str [
+    let neg = v < 0.0
+    let a = v
+    if neg [
+        a = 0.0 - v
+    ]
+    let k = 1
+    let i = 0
+    while i < decimals [
+        k = k * 10
+        i = i + 1
+    ]
+    let scaled = ((a * (k as Float)) + 0.5) as Int
+    let ip = scaled / k
+    let fp = scaled % k
+    let out = (ip as Str)
+    if decimals > 0 [
+        let f = (fp as Str)
+        while f.len() < decimals [
+            f = "0" + f
+        ]
+        out = out + "." + f
+    ]
+    if neg [
+        out = "-" + out
+    ]
+    end out
+]
+
+fun gf_pad2(n: Int) -> Str [
+    if n < 10 [
+        end "0" + (n as Str)
+    ]
+    end n as Str
+]
+
+fun gf_clamp(v: Int, lo: Int, hi: Int) -> Int [
+    if v < lo [
+        end lo
+    ]
+    if v > hi [
+        end hi
+    ]
+    end v
+]
+
+!! Zawartosc pliku bez bialych znakow na brzegach albo "" (brak pliku/blad odczytu).
+fun gf_read_trim(path: Str) -> Str [
+    match read_file(path) [
+        Ok(t) -> [
+            end gf_trim(t)
+        ]
+        Err(_e) -> [
+            end ""
+        ]
+    ]
+]
+
+fun gf_read_int(path: Str, fallback: Int) -> Int [
+    end gf_int(gf_read_trim(path), fallback)
+]
+
+!! Nazwy wpisow katalogu (posortowane alfabetycznie) albo pusta lista.
+fun gf_list_dir(path: Str) -> List<Str> [
+    let out: List<Str> = []
+    match list_dir(path) [
+        Ok(items) -> [
+            let i = 0
+            while i < items.len() [
+                out.push(items[i].clone())
+                i = i + 1
+            ]
+        ]
+        Err(_e) -> [
+        ]
+    ]
+    out.sort()
+    end out
+]
+
+!! Wartosc klucza z tekstu typu `uevent` (linie KLUCZ=wartosc) albo "".
+fun gf_kv_get(text: Str, key: Str) -> Str [
+    let lines = gf_split(text, "\n")
+    let i = 0
+    while i < lines.len() [
+        let ln: Str = lines[i].clone()
+        if gf_starts_with(ln, key + "=") [
+            end gf_trim(ln.slice(key.len() + 1, ln.len()))
+        ]
+        i = i + 1
+    ]
+    end ""
+]
