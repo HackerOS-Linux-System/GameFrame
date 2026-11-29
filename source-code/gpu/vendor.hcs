@@ -1,0 +1,114 @@
+enum GpuVendor [
+    GvAmd,
+    GvNvidia,
+    GvIntel,
+    GvSoftware
+]
+
+fun gpu_vendor_name(v: GpuVendor) -> Str [
+    match v [
+        GvAmd -> [
+            end "amd"
+        ]
+        GvNvidia -> [
+            end "nvidia"
+        ]
+        GvIntel -> [
+            end "intel"
+        ]
+        GvSoftware -> [
+            end "software"
+        ]
+    ]
+]
+
+!! Nazwa jak w opisie (wielkosc liter jak w oryginale: AMD/NVIDIA/Intel/Software).
+fun gpu_vendor_label(v: GpuVendor) -> Str [
+    match v [
+        GvAmd -> [
+            end "AMD"
+        ]
+        GvNvidia -> [
+            end "NVIDIA"
+        ]
+        GvIntel -> [
+            end "Intel"
+        ]
+        GvSoftware -> [
+            end "Software"
+        ]
+    ]
+]
+
+!! Z tekstu ("amd", "NVIDIA", "llvmpipe"...) - none() dla nieznanego producenta.
+fun gpu_vendor_parse(s: Str) -> Option<GpuVendor> [
+    let t = gf_lower(gf_trim(s))
+    if t == "amd" or t == "ati" or t == "radeon" [
+        end some(GvAmd)
+    ]
+    if t == "nvidia" [
+        end some(GvNvidia)
+    ]
+    if t == "intel" [
+        end some(GvIntel)
+    ]
+    if t == "software" or t == "llvmpipe" or t == "cpu" [
+        end some(GvSoftware)
+    ]
+    end none()
+]
+
+!! Z PCI vendor id: 0x1002 AMD/ATI, 0x10DE NVIDIA, 0x8086 Intel.
+fun gpu_vendor_from_pci(id: Int) -> Option<GpuVendor> [
+    if id == 4098 [
+        end some(GvAmd)
+    ]
+    if id == 4318 [
+        end some(GvNvidia)
+    ]
+    if id == 32902 [
+        end some(GvIntel)
+    ]
+    end none()
+]
+
+!! Kolejnosc wyboru karty glownej (nizej = wazniejsza): AMD, Intel, NVIDIA, programowa.
+fun gpu_vendor_rank(v: GpuVendor) -> Int [
+    match v [
+        GvAmd -> [
+            end 0
+        ]
+        GvIntel -> [
+            end 1
+        ]
+        GvNvidia -> [
+            end 2
+        ]
+        GvSoftware -> [
+            end 3
+        ]
+    ]
+]
+
+struct GpuCapabilities [
+    vrr: Bool,
+    hdr: Bool,
+    atomic_kms: Bool,
+    dmabuf: Bool,
+    prime: Bool,
+    vulkan: Bool,
+    hw_cursor: Bool,
+    overlay_planes: Bool
+]
+
+struct GpuInfo [
+    name: Str,
+    vendor: GpuVendor,
+    vendor_id: Int,
+    device_id: Int,
+    driver: Str,
+    pci_slot: Str,
+    drm_node: Str,
+    render_node: Str,
+    caps: GpuCapabilities
+]
