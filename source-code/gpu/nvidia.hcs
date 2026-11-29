@@ -1,0 +1,42 @@
+fun nvidia_check_nouveau_firmware() -> Bool [
+    if dir_exists("/lib/firmware/nvidia") [
+        log("[gpu] nouveau: firmware znaleziony w /lib/firmware/nvidia")
+        end true
+    ]
+    elog("[gpu] nouveau: brak firmware - akceleracja 3D niedostepna. Zainstaluj linux-firmware albo sterownik nvidia.")
+    end false
+]
+
+!! Czy nvidia-drm ma wlaczony modeset (konieczne dla KMS).
+fun nvidia_kms_enabled() -> Bool [
+    end gf_read_trim("/sys/module/nvidia_drm/parameters/modeset") == "Y"
+]
+
+fun nvidia_check_proprietary_kms() -> Bool [
+    let v = gf_read_trim("/sys/module/nvidia_drm/parameters/modeset")
+    if v == "Y" [
+        log("[gpu] nvidia-drm: KMS wlaczony")
+        end true
+    ]
+    if v == "" [
+        elog("[gpu] modul nvidia_drm niezaladowany")
+        end false
+    ]
+    elog("[gpu] nvidia-drm.modeset=0 - dodaj 'nvidia-drm.modeset=1' do wiersza polecen jadra!")
+    end false
+]
+
+!! "nvidia", "nouveau" albo "none" - ktory modul jadra jest zaladowany.
+fun nvidia_active_driver() -> Str [
+    if dir_exists("/sys/module/nvidia_drm") [
+        end "nvidia"
+    ]
+    if dir_exists("/sys/module/nouveau") [
+        end "nouveau"
+    ]
+    end "none"
+]
+
+fun nvidia_check_vulkan_icd() -> Bool [
+    end path_exists("/usr/share/vulkan/icd.d/nvidia_icd.json")
+]
