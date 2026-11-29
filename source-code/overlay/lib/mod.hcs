@@ -1,0 +1,222 @@
+get <work:util>
+
+const OVERLAY_MAX_TOASTS: Int = 4
+
+struct Telemetry [
+    fps: Float,
+    frame_ms: Float,
+    gpu_temp: Int,
+    gpu_usage: Int,
+    cpu_usage: Float,
+    ram_used: Int,
+    ram_total: Int,
+    vram_used: Int
+]
+
+struct Toast [
+    message: Str,
+    expires_ms: Int
+]
+
+struct MenuItem [
+    label: Str,
+    action: Str
+]
+
+struct OverlayState [
+    visible: Bool,
+    menu_open: Bool,
+    menu_sel: Int,
+    telemetry: Telemetry,
+    toasts: List<Toast>
+]
+
+!! Jedna linia HUD: napis, kolor ARGB i wypelnienie paska 0.0..1.0 (-1.0 = bez paska).
+struct HudLine [
+    text: Str,
+    color: Int,
+    bar: Float
+]
+
+struct HudRect [
+    x: Int,
+    y: Int,
+    w: Int,
+    h: Int
+]
+
+fun telemetry_empty() -> Telemetry [
+    end Telemetry(0.0, 0.0, -1, -1, -1.0, -1, -1, -1)
+]
+
+fun overlay_new() -> OverlayState [
+    let t: List<Toast> = []
+    end OverlayState(false, false, 0, telemetry_empty(), t)
+]
+
+fun overlay_toggle(o: OverlayState) -> OverlayState [
+    let r = o.clone()
+    r.visible = not o.visible
+    end r
+]
+
+fun overlay_set_visible(o: OverlayState, v: Bool) -> OverlayState [
+    let r = o.clone()
+    r.visible = v
+    end r
+]
+
+fun overlay_set_menu(o: OverlayState, open: Bool) -> OverlayState [
+    let r = o.clone()
+    r.menu_open = open
+    r.menu_sel = 0
+    end r
+]
+
+fun overlay_update_telemetry(o: OverlayState, t: Telemetry) -> OverlayState [
+    let r = o.clone()
+    r.telemetry = t
+    end r
+]
+
+!! Dodaje toast wygasajacy po `ttl_ms` od `now_ms`; trzyma najwyzej OVERLAY_MAX_TOASTS (najstarszy odpada).
+fun overlay_push_toast(o: OverlayState, message: Str, now_ms: Int, ttl_ms: Int) -> OverlayState [
+    let r = o.clone()
+    r.toasts.push(Toast(message, now_ms + ttl_ms))
+    if r.toasts.len() > OVERLAY_MAX_TOASTS [
+        r.toasts.remove(0)
+    ]
+    end r
+]
+
+!! Usuwa wygasle toasty. Zwraca stan; `overlay_toast_count` pozwala sprawdzic, czy cos sie zmienilo.
+fun overlay_expire(o: OverlayState, now_ms: Int) -> OverlayState [
+    let r = o.clone()
+    let kept: List<Toast> = []
+    let i = 0
+    while i < o.toasts.len() [
+        let t = o.toasts[i].clone()
+        if t.expires_ms > now_ms [
+            kept.push(t)
+        ]
+        i = i + 1
+    ]
+    r.toasts = kept
+    end r
+]
+
+fun overlay_toast_count(o: OverlayState) -> Int [
+    end o.toasts.len()
+]
+
+!! Przesuwa zaznaczenie menu o `delta` (zawija sie).
+fun overlay_menu_move(o: OverlayState, delta: Int, count: Int) -> OverlayState [
+    let r = o.clone()
+    if count > 0 [
+        r.menu_sel = ((o.menu_sel + delta) % count + count) % count
+    ]
+    end r
+]
+
+fun overlay_menu_items(steam_cmd: Str) -> List<MenuItem> [
+    let out: List<MenuItem> = []
+    out.push(MenuItem("Powrot do gry", "resume"))
+    out.push(MenuItem("Biblioteka Steam", "spawn " + steam_cmd))
+    out.push(MenuItem("Zrzut ekranu", "screenshot"))
+    out.push(MenuItem("Pokaz/ukryj HUD", "hud"))
+    out.push(MenuItem("Zakoncz sesje", "exit"))
+    end out
+]
+
+!! Kolor ARGB z kanalow 0..255.
+fun overlay_argb(a: Int, r: Int, g: Int, b: Int) -> Int [
+    end a * 16777216 + r * 65536 + g * 256 + b
+]
+
+fun overlay_fps_color(fps: Float) -> Int [
+    if fps >= 55.0 [
+        end overlay_argb(255, 80, 200, 80)
+    ]
+    if fps >= 29.0 [
+        end overlay_argb(255, 240, 180, 40)
+    ]
+    end overlay_argb(255, 220, 60, 60)
+]
+
+fun overlay_usage_color(pct: Int) -> Int [
+    if pct < 50 [
+        end overlay_argb(255, 80, 200, 80)
+    ]
+    if pct < 80 [
+        end overlay_argb(255, 240, 180, 40)
+    ]
+    end overlay_argb(255, 220, 60, 60)
+]
+
+fun overlay_temp_color(c: Int) -> Int [
+    if c < 70 [
+        end overlay_argb(255, 80, 200, 80)
+    ]
+    if c < 85 [
+        end overlay_argb(255, 240, 180, 40)
+    ]
+    end overlay_argb(255, 220, 60, 60)
+]
+
+fun overlay_clamp01(v: Float) -> Float [
+    if v < 0.0 [
+        end 0.0
+    ]
+    if v > 1.0 [
+        end 1.0
+    ]
+    end v
+]
+
+!! Linie HUD dla telemetrii (pomija metryki bez danych).
+fun overlay_hud_lines(t: Telemetry) -> List<HudLine> [
+    let out: List<HudLine> = []
+    out.push(HudLine("OUT " + gf_fixed(t.fps, 0) + " Hz", overlay_fps_color(t.fps), overlay_clamp01(t.fps / 120.0)))
+    if t.gpu_usage >= 0 [
+        out.push(HudLine("GPU " + (t.gpu_usage as Str) + "%", overlay_usage_color(t.gpu_usage), overlay_clamp01((t.gpu_usage as Float) / 100.0)))
+    ]
+    if t.gpu_temp >= 0 [
+        out.push(HudLine("TEMP " + (t.gpu_temp as Str) + " C", overlay_temp_color(t.gpu_temp), overlay_clamp01((t.gpu_temp as Float) / 100.0)))
+    ]
+    if t.cpu_usage >= 0.0 [
+        out.push(HudLine("CPU " + gf_fixed(t.cpu_usage, 0) + "%", overlay_usage_color(t.cpu_usage as Int), overlay_clamp01(t.cpu_usage / 100.0)))
+    ]
+    if t.ram_used >= 0 and t.ram_total > 0 [
+        out.push(HudLine("RAM " + gf_fixed((t.ram_used as Float) / 1024.0, 1) + "/" + gf_fixed((t.ram_total as Float) / 1024.0, 1) + " GiB", overlay_argb(220, 100, 160, 240), overlay_clamp01((t.ram_used as Float) / (t.ram_total as Float))))
+    ]
+    if t.vram_used >= 0 [
+        out.push(HudLine("VRAM " + gf_fixed((t.vram_used as Float) / 1024.0, 1) + " GiB", overlay_argb(220, 180, 120, 240), -1.0))
+    ]
+    end out
+]
+
+!! Wysokosc panelu HUD: 8 px marginesu + wiersze po `row_h`.
+fun overlay_hud_height(lines: Int, row_h: Int) -> Int [
+    end 12 + lines * row_h
+]
+
+!! Prostokat o wymiarach w x h w rogu ekranu ("TopLeft", "TopRight", "BottomLeft", "BottomRight";
+!! wielkosc liter dowolna, nieznana wartosc = TopLeft), `margin` od krawedzi.
+fun overlay_corner_rect(position: Str, screen_w: Int, screen_h: Int, w: Int, h: Int, margin: Int) -> HudRect [
+    let p = gf_lower(gf_trim(position))
+    let x = margin
+    let y = margin
+    if p == "topright" or p == "bottomright" [
+        x = screen_w - w - margin
+    ]
+    if p == "bottomleft" or p == "bottomright" [
+        y = screen_h - h - margin
+    ]
+    if x < 0 [
+        x = 0
+    ]
+    if y < 0 [
+        y = 0
+    ]
+    end HudRect(x, y, w, h)
+]
