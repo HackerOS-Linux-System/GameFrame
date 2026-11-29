@@ -1,0 +1,241 @@
+get <work:util>
+
+const GF_MOD_SHIFT: Int = 1
+const GF_MOD_CTRL: Int = 2
+const GF_MOD_ALT: Int = 4
+const GF_MOD_SUPER: Int = 8
+
+const GF_KEY_ESC: Int = 1
+const GF_KEY_BACKSPACE: Int = 14
+const GF_KEY_ENTER: Int = 28
+const GF_KEY_PRINT: Int = 99
+const GF_KEY_UP: Int = 103
+const GF_KEY_DOWN: Int = 108
+
+enum BindingAction [
+    BaToggleOverlay,
+    BaKillSession,
+    BaScreenshot,
+    BaSwitchVt(Int),
+    BaLaunch(Str)
+]
+
+struct Keybinding [
+    mods: Int,
+    key: Int,
+    action: BindingAction
+]
+
+struct Chord [
+    mods: Int,
+    key: Int
+]
+
+!! Nazwa akcji w konfiguracji: overlay | kill | screenshot | vt:N | spawn:KOMENDA.
+fun input_action_name(a: BindingAction) -> Str [
+    match a [
+        BaToggleOverlay -> [
+            end "overlay"
+        ]
+        BaKillSession -> [
+            end "kill"
+        ]
+        BaScreenshot -> [
+            end "screenshot"
+        ]
+        BaSwitchVt(n) -> [
+            end "vt:" + (n as Str)
+        ]
+        BaLaunch(cmd) -> [
+            end "spawn:" + cmd
+        ]
+    ]
+]
+
+fun input_default_bindings() -> List<Keybinding> [
+    let out: List<Keybinding> = []
+    out.push(Keybinding(GF_MOD_SUPER, GF_KEY_ESC, BaToggleOverlay))
+    out.push(Keybinding(GF_MOD_CTRL + GF_MOD_ALT, GF_KEY_BACKSPACE, BaKillSession))
+    out.push(Keybinding(GF_MOD_SUPER, GF_KEY_PRINT, BaScreenshot))
+    end out
+]
+
+!! Kod klawisza z nazwy ("Escape", "BackSpace", "F5", "a", "7", "Print") albo -1.
+fun input_key_code(name: Str) -> Int [
+    let n = gf_lower(gf_trim(name))
+    if n.len() == 1 [
+        let i = gf_find("1234567890", n, 0)
+        if i >= 0 [
+            end 2 + i
+        ]
+        i = gf_find("qwertyuiop", n, 0)
+        if i >= 0 [
+            end 16 + i
+        ]
+        i = gf_find("asdfghjkl", n, 0)
+        if i >= 0 [
+            end 30 + i
+        ]
+        i = gf_find("zxcvbnm", n, 0)
+        if i >= 0 [
+            end 44 + i
+        ]
+        end -1
+    ]
+    if n == "escape" or n == "esc" [
+        end 1
+    ]
+    if n == "backspace" [
+        end 14
+    ]
+    if n == "tab" [
+        end 15
+    ]
+    if n == "return" or n == "enter" [
+        end 28
+    ]
+    if n == "space" [
+        end 57
+    ]
+    if n == "print" or n == "printscreen" [
+        end 99
+    ]
+    if n == "home" [
+        end 102
+    ]
+    if n == "up" [
+        end 103
+    ]
+    if n == "pageup" [
+        end 104
+    ]
+    if n == "left" [
+        end 105
+    ]
+    if n == "right" [
+        end 106
+    ]
+    if n == "end" [
+        end 107
+    ]
+    if n == "down" [
+        end 108
+    ]
+    if n == "pagedown" [
+        end 109
+    ]
+    if n == "delete" [
+        end 111
+    ]
+    if gf_starts_with(n, "f") [
+        let f = gf_int(n.slice(1, n.len()), 0)
+        if f >= 1 and f <= 10 [
+            end 58 + f
+        ]
+        if f == 11 [
+            end 87
+        ]
+        if f == 12 [
+            end 88
+        ]
+    ]
+    end -1
+]
+
+fun input_mod_from_name(name: Str) -> Int [
+    let n = gf_lower(gf_trim(name))
+    if n == "super" or n == "mod4" or n == "logo" or n == "win" or n == "meta" [
+        end 8
+    ]
+    if n == "shift" [
+        end 1
+    ]
+    if n == "ctrl" or n == "control" [
+        end 2
+    ]
+    if n == "alt" or n == "mod1" [
+        end 4
+    ]
+    end 0
+]
+
+!! "Super+Escape" -> Chord. none() dla blednego zapisu (nieznany modyfikator albo klawisz).
+fun input_parse_chord(spec: Str) -> Option<Chord> [
+    let parts = gf_split(gf_trim(spec), "+")
+    let mods = 0
+    let i = 0
+    let last = parts.len() - 1
+    while i < last [
+        let m = input_mod_from_name(parts[i].clone())
+        if m == 0 [
+            end none()
+        ]
+        if (mods / m) % 2 == 0 [
+            mods = mods + m
+        ]
+        i = i + 1
+    ]
+    let key = input_key_code(parts[last].clone())
+    if key < 0 [
+        end none()
+    ]
+    end some(Chord(mods, key))
+]
+
+!! Parsuje akcje z konfiguracji (patrz input_action_name); none() dla nieznanej.
+fun input_parse_action(s: Str) -> Option<BindingAction> [
+    let t = gf_trim(s)
+    if t == "overlay" [
+        end some(BaToggleOverlay)
+    ]
+    if t == "kill" [
+        end some(BaKillSession)
+    ]
+    if t == "screenshot" [
+        end some(BaScreenshot)
+    ]
+    if gf_starts_with(t, "vt:") [
+        let n = gf_int(t.slice(3, t.len()), 0)
+        if n >= 1 and n <= 12 [
+            end some(BaSwitchVt(n))
+        ]
+        end none()
+    ]
+    if gf_starts_with(t, "spawn:") [
+        let c = gf_trim(t.slice(6, t.len()))
+        if c.len() > 0 [
+            end some(BaLaunch(c))
+        ]
+    ]
+    end none()
+]
+
+!! Akcja skrotu pasujacego DOKLADNIE do wcisnietych modyfikatorow i klawisza.
+fun input_match(bindings: List<Keybinding>, mods: Int, key: Int) -> Option<BindingAction> [
+    let i = 0
+    while i < bindings.len() [
+        let b = bindings[i].clone()
+        if b.mods == mods and b.key == key [
+            end some(b.action)
+        ]
+        i = i + 1
+    ]
+    end none()
+]
+
+fun input_chord_text(mods: Int, key: Int) -> Str [
+    let out = ""
+    if (mods / 8) % 2 == 1 [
+        out = out + "Super+"
+    ]
+    if (mods / 2) % 2 == 1 [
+        out = out + "Ctrl+"
+    ]
+    if (mods / 4) % 2 == 1 [
+        out = out + "Alt+"
+    ]
+    if mods % 2 == 1 [
+        out = out + "Shift+"
+    ]
+    end out + "#" + (key as Str)
+]
