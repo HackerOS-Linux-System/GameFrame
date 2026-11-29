@@ -1,0 +1,246 @@
+fun gpu_pci_dir() -> Str [
+    end "/sys/bus/pci/devices"
+]
+
+fun gpu_caps_none() -> GpuCapabilities [
+    end GpuCapabilities(false, false, false, false, false, false, false, false)
+]
+
+!! Zdolnosci karty wedlug producenta, sterownika i id ukladu.
+fun gpu_probe_caps(vendor: GpuVendor, driver: Str, did: Int) -> GpuCapabilities [
+    match vendor [
+        GvAmd -> [
+            let amdgpu = driver == "amdgpu"
+            end GpuCapabilities(true, amdgpu, amdgpu, true, true, true, true, amdgpu)
+        ]
+        GvNvidia -> [
+            let prop = driver == "nvidia"
+            end GpuCapabilities(prop, prop, nvidia_kms_enabled(), prop, prop, true, true, false)
+        ]
+        GvIntel -> [
+            let g = intel_gen_from_id(did)
+            end GpuCapabilities(intel_supports_vrr(g), false, true, true, true, intel_supports_vulkan(g), true, true)
+        ]
+        GvSoftware -> [
+            end gpu_caps_none()
+        ]
+    ]
+]
+
+!! Przyjazna nazwa: plik `label`, potem tablica znanych id, na koncu "<producent> GPU [vid:did]".
+fun gpu_display_name(pci_path: Str, vid: Int, did: Int, vendor: GpuVendor) -> Str [
+    let label = gf_read_trim(pci_path + "/label")
+    if label != "" [
+        end label
+    ]
+    if vid == 4098 [
+        if gpu_between(did, "6798", "679E") [
+            end "AMD Radeon HD 7970/7950"
+        ]
+        if gpu_in_list(did, "67B0 67B1") [
+            end "AMD Radeon R9 290X/290"
+        ]
+        if gpu_in_list(did, "6939 693B") [
+            end "AMD Radeon R9 380/385"
+        ]
+        if gpu_in_list(did, "67DF") [
+            end "AMD Radeon RX 480/580"
+        ]
+    ]
+    if vid == 4318 [
+        if gpu_in_list(did, "1401") [
+            end "NVIDIA GeForce GTX 960"
+        ]
+        if gpu_in_list(did, "13C2") [
+            end "NVIDIA GeForce GTX 970"
+        ]
+        if gpu_in_list(did, "1C03") [
+            end "NVIDIA GeForce GTX 1060"
+        ]
+        if gpu_in_list(did, "1B81") [
+            end "NVIDIA GeForce GTX 1070"
+        ]
+    ]
+    if vid == 32902 [
+        if gpu_in_list(did, "1912") [
+            end "Intel HD Graphics 530 (Skylake)"
+        ]
+        if gpu_in_list(did, "5916") [
+            end "Intel HD Graphics 620 (Kaby Lake)"
+        ]
+        if gpu_in_list(did, "3E92 3E9B") [
+            end "Intel UHD Graphics 630 (Coffee Lake)"
+        ]
+        if gpu_in_list(did, "3EA0") [
+            end "Intel UHD Graphics 620 (Whiskey Lake)"
+        ]
+        if gpu_in_list(did, "8A52 8A56") [
+            end "Intel Iris Plus Graphics (Ice Lake)"
+        ]
+        if gpu_in_list(did, "4680") [
+            end "Intel UHD Graphics 770 (Alder Lake)"
+        ]
+    ]
+    end gpu_vendor_label(vendor) + " GPU [" + gpu_hex4(vid) + ":" + gpu_hex4(did) + "]"
+]
+
+!! Cztery cyfry hex malymi literami ("67df").
+fun gpu_hex4(n: Int) -> Str [
+    let digits = "0123456789abcdef"
+    let out = ""
+    let i = 3
+    while i >= 0 [
+        let shift = 1
+        let k = 0
+        while k < i [
+            shift = shift * 16
+            k = k + 1
+        ]
+        let d = (n / shift) % 16
+        out = out + digits.slice(d, d + 1)
+        i = i - 1
+    ]
+    end out
+]
+
+!! Wezel DRM pasujacy do przedrostka ("card" / "render") w <pci>/drm albo "".
+fun gpu_find_node(pci_path: Str, prefix: Str) -> Str [
+    let names = gf_list_dir(pci_path + "/drm")
+    let i = 0
+    while i < names.len() [
+        let n: Str = names[i].clone()
+        if gf_starts_with(n, prefix) [
+            end "/dev/dri/" + n
+        ]
+        i = i + 1
+    ]
+    end ""
+]
+
+fun gpu_sort(items: List<GpuInfo>) -> List<GpuInfo> [
+    let out: List<GpuInfo> = []
+    let rank = 0
+    while rank <= 3 [
+        let i = 0
+        while i < items.len() [
+            let g = items[i].clone()
+            if gpu_vendor_rank(g.vendor) == rank [
+                out.push(g)
+            ]
+            i = i + 1
+        ]
+        rank = rank + 1
+    ]
+    end out
+]
+
+!! Wszystkie obslugiwane karty, posortowane: AMD, Intel, NVIDIA.
+fun gpu_detect_all() -> List<GpuInfo> [
+    let results: List<GpuInfo> = []
+    if not dir_exists(gpu_pci_dir()) [
+        elog("[gpu] brak /sys/bus/pci - srodowisko kontenerowe? Wykrywanie GPU pominiete.")
+        end results
+    ]
+    let slots = gf_list_dir(gpu_pci_dir())
+    let i = 0
+    while i < slots.len() [
+        let slot: Str = slots[i].clone()
+        let path = gpu_pci_dir() + "/" + slot
+        !! Tylko urzadzenia klasy display (0x03xxxx).
+        if gf_starts_with(gf_read_trim(path + "/class"), "0x03") [
+            let vid = gf_hex(gf_read_trim(path + "/vendor"), 0)
+            let did = gf_hex(gf_read_trim(path + "/device"), 0)
+            match gpu_vendor_from_pci(vid) [
+                Some(vendor) -> [
+                    let driver = gf_kv_get(gf_read_trim(path + "/uevent"), "DRIVER")
+                    if driver == "" [
+                        driver = "none"
+                    ]
+                    let drm = gpu_find_node(path, "card")
+                    if drm == "" [
+                        drm = "/dev/dri/card0"
+                    ]
+                    let render = gpu_find_node(path, "render")
+                    let name = gpu_display_name(path, vid, did, vendor)
+                    let caps = gpu_probe_caps(vendor, driver, did)
+                    results.push(GpuInfo(name, vendor, vid, did, driver, slot, drm, render, caps))
+                ]
+                None -> [
+                ]
+            ]
+        ]
+        i = i + 1
+    ]
+    end gpu_sort(results)
+]
+
+!! Najlepsza karta (pierwsza po sortowaniu) albo none().
+fun gpu_detect_primary() -> Option<GpuInfo> [
+    let all = gpu_detect_all()
+    if all.len() == 0 [
+        end none()
+    ]
+    end some(all[0].clone())
+]
+
+fun gpu_yes_no(b: Bool) -> Str [
+    if b [
+        end "tak"
+    ]
+    end "nie"
+]
+
+!! Czytelny opis karty (komenda `gameframe gpu-info`).
+fun gpu_describe(g: GpuInfo) -> List<Str> [
+    let out: List<Str> = []
+    out.push(g.name + "  [" + gpu_vendor_label(g.vendor) + " " + gpu_hex4(g.vendor_id) + ":" + gpu_hex4(g.device_id) + "]")
+    out.push("  sterownik   : " + g.driver + "   PCI: " + g.pci_slot)
+    let render = g.render_node
+    if render == "" [
+        render = "-"
+    ]
+    out.push("  wezel DRM   : " + g.drm_node + "   render: " + render)
+    let c = g.caps
+    out.push("  atomic KMS  : " + gpu_yes_no(c.atomic_kms) + "   dmabuf: " + gpu_yes_no(c.dmabuf) + "   Vulkan: " + gpu_yes_no(c.vulkan))
+    out.push("  VRR (sprzet): " + gpu_yes_no(c.vrr) + "   HDR: " + gpu_yes_no(c.hdr) + "   PRIME: " + gpu_yes_no(c.prime))
+    out.push("  kursor HW   : " + gpu_yes_no(c.hw_cursor) + "   plany overlay: " + gpu_yes_no(c.overlay_planes))
+    match g.vendor [
+        GvAmd -> [
+            let f = amd_family_from_id(g.device_id)
+            out.push("  rodzina     : " + amd_family_name(f) + "   RADV: " + gpu_yes_no(amd_check_radv()))
+        ]
+        GvIntel -> [
+            let ig = intel_gen_from_id(g.device_id)
+            out.push("  generacja   : " + intel_marketing_name(ig) + "   mesa: " + intel_mesa_driver(ig))
+        ]
+        GvNvidia -> [
+            out.push("  modul jadra : " + nvidia_active_driver() + "   Vulkan ICD: " + gpu_yes_no(nvidia_check_vulkan_icd()))
+        ]
+        GvSoftware -> [
+        ]
+    ]
+    end out
+]
+
+!! Loguje wskazowki zalezne od producenta przed startem sesji.
+fun gpu_log_quirks(g: GpuInfo) [
+    match g.vendor [
+        GvAmd -> [
+            amd_log_quirks(amd_family_from_id(g.device_id), g.driver)
+        ]
+        GvIntel -> [
+            intel_log_backend(g.device_id)
+        ]
+        GvNvidia -> [
+            if g.driver == "nvidia" [
+                nvidia_check_proprietary_kms()
+            ] else [
+                nvidia_check_nouveau_firmware()
+            ]
+        ]
+        GvSoftware -> [
+            elog("[gpu] renderowanie programowe - wydajnosc bedzie niska")
+        ]
+    ]
+    end
+]
