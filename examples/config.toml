@@ -1,0 +1,31 @@
+[gpu]
+vendor = ""            # amd | nvidia | intel | software (puste = autodetekcja)
+
+[display]
+fps_cap = 0            # tylko podpowiedz dla gier (DXVK_FRAME_RATE / MangoHud)
+vrr = false            # Louvre nie wspiera VRR - ignorowane
+hdr = false            # Louvre nie wspiera HDR - ignorowane
+preferred_mode = "1920x1080@60"
+rotation = 0
+scale = 1.00
+
+[session]
+initial_exec = "steam -gamepadui"
+idle_timeout = 0       # sekundy; 0 = wylaczone
+xwayland = true
+
+[session.env]
+"SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS" = "0"
+
+[overlay]
+position = "TopLeft"   # TopLeft | TopRight | BottomLeft | BottomRight
+width = 220
+
+[input]
+repeat_delay = 400
+repeat_rate = 30
+
+[input.bindings]
+"Super+Escape" = "overlay"
+"Ctrl+Alt+BackSpace" = "kill"
+"Super+Print" = "screenshot"
