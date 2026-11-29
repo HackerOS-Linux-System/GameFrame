@@ -1,0 +1,15 @@
+[package]
+-> name        => gf-conf
+-> version     => 0.5.0
+-> description => Konfiguracja, telemetria i stan sesji GameFrame (czysta logika, bez volcan).
+-> license     => Apache-2.0
+-> lang        => HackerScript
+
+[layout]
+-> lib => lib
+
+[lib]
+-> output => hlib
+
+[build]
+-> link => static
