@@ -1,0 +1,8 @@
+get <work:util>
+
+include <vendor>
+include <ids>
+include <amd>
+include <intel>
+include <nvidia>
+include <detect>
