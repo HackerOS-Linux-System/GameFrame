@@ -1,0 +1,22 @@
+[package]
+-> name        => gameframe
+-> version     => 0.5.0
+-> description => GameFrame CLI: start, stop, status, gpu-info, config.
+-> license     => Apache-2.0
+-> lang        => HackerScript
+
+[layout]
+-> cmd => cmd
+
+[build]
+-> link => static
+
+[dependencies]
+-> gf-core
+--> path => ../core
+-> gf-conf
+--> path => ../conf
+-> gf-gpu
+--> path => ../gpu
+-> gf-util
+--> path => ../util
