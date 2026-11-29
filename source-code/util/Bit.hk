@@ -1,0 +1,15 @@
+[package]
+-> name        => gf-util
+-> version     => 0.5.0
+-> description => Czyste funkcje pomocnicze GameFrame (napisy, liczby, sysfs) - bez volcan.
+-> license     => Apache-2.0
+-> lang        => HackerScript
+
+[layout]
+-> lib => lib
+
+[lib]
+-> output => hlib
+
+[build]
+-> link => static
