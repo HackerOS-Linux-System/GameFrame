@@ -1,0 +1,17 @@
+fun gpu_between(did: Int, lo: Str, hi: Str) -> Bool [
+    end did >= gf_hex(lo, 0) and did <= gf_hex(hi, 0)
+]
+
+!! Czy `did` jest na liscie identyfikatorow hex rozdzielonych spacjami.
+fun gpu_in_list(did: Int, list: Str) -> Bool [
+    let items = gf_split(list, " ")
+    let i = 0
+    while i < items.len() [
+        let t: Str = items[i].clone()
+        if t.len() > 0 and gf_hex(t, -1) == did [
+            end true
+        ]
+        i = i + 1
+    ]
+    end false
+]
