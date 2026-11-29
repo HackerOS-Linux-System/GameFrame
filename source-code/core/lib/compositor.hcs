@@ -1,0 +1,304 @@
+struct GfLoop [
+    cpu: CpuState,
+    overlay: OverlayState,
+    last_sample: Int,
+    running: Bool,
+    exit_code: Int
+]
+
+!! Zmienne srodowiskowe dla gier: podpowiedzi limitu FPS, env z konfiguracji, specyfika sterownika.
+fun gf_apply_env(c: GfConfig, g: Option<GpuInfo>) [
+    if c.fps_cap > 0 [
+        compositor_setenv("DXVK_FRAME_RATE", (c.fps_cap as Str), true)
+        compositor_setenv("MANGOHUD_CONFIG", "fps_limit=" + (c.fps_cap as Str), true)
+    ]
+    let i = 0
+    while i < c.env.len() [
+        let kv: Str = c.env[i].clone()
+        let eq = gf_find(kv, "=", 0)
+        if eq > 0 [
+            compositor_setenv(kv.slice(0, eq), kv.slice(eq + 1, kv.len()), true)
+        ]
+        i = i + 1
+    ]
+    if g.is_some() [
+        let gi = g.unwrap()
+        if gi.driver == "nvidia" [
+            compositor_setenv("GBM_BACKEND", "nvidia-drm", true)
+            compositor_setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", true)
+        ]
+    ]
+    end
+]
+
+!! Buduje opis aplikacji volcan z konfiguracji.
+fun gf_build_app(c: GfConfig) -> App [
+    let a = app_new("gameframe")
+    a = app_layout(a, "monocle")
+    a = app_bar(a, false)
+    a = app_watch(a, false)
+    a = app_screencopy(a, true)
+    a = app_rule(a, "app_id=* => fullscreen")
+    if c.xwayland [
+        a = app_xwayland(a, "satellite")
+    ] else [
+        a = app_xwayland(a, "off")
+    ]
+    a = app_set(a, "input.repeat_rate", (c.repeat_rate as Str))
+    a = app_set(a, "input.repeat_delay", (c.repeat_delay as Str))
+    let spec = "output.1 = *"
+    if c.mode != "" [
+        spec = spec + " mode=" + c.mode
+    ]
+    if c.scale > 0.0 [
+        spec = spec + " scale=" + gf_fixed(c.scale, 2)
+    ]
+    if c.rotation == 90 [
+        spec = spec + " transform=90"
+    ]
+    if c.rotation == 180 [
+        spec = spec + " transform=180"
+    ]
+    if c.rotation == 270 [
+        spec = spec + " transform=270"
+    ]
+    a = app_output(a, str_sub(spec, 11, str_len(spec)))
+    if c.idle_timeout > 0 [
+        a = app_set(a, "idle.1", (c.idle_timeout as Str) + " output blank")
+    ]
+    if c.exec != "" [
+        a = app_autostart(a, c.exec)
+    ]
+    end a
+]
+
+!! Skroty: domyslne albo z [input.bindings] ("Chord=akcja").
+fun gf_bindings(c: GfConfig) -> List<Keybinding> [
+    if c.bindings.len() == 0 [
+        end input_default_bindings()
+    ]
+    let out: List<Keybinding> = []
+    let i = 0
+    while i < c.bindings.len() [
+        let kv: Str = c.bindings[i].clone()
+        let eq = gf_find(kv, "=", 0)
+        if eq > 0 [
+            let ch = input_parse_chord(kv.slice(0, eq))
+            let ac = input_parse_action(kv.slice(eq + 1, kv.len()))
+            if ch.is_some() and ac.is_some() [
+                let cc = ch.unwrap()
+                out.push(Keybinding(cc.mods, cc.key, ac.unwrap()))
+            ] else [
+                log("skrot pominiety (zly zapis):", kv)
+            ]
+        ]
+        i = i + 1
+    ]
+    end out
+]
+
+fun gf_screen_size() -> HudRect [
+    let outs = output_list()
+    if outs.len() == 0 [
+        end HudRect(0, 0, 1920, 1080)
+    ]
+    let h = outs[0]
+    end HudRect(0, 0, output_width(h), output_height(h))
+]
+
+fun gf_refresh_hz() -> Float [
+    let outs = output_list()
+    if outs.len() == 0 [
+        end 0.0
+    ]
+    let m = output_current_mode(outs[0])
+    if m < 0 [
+        end 0.0
+    ]
+    end (output_mode(outs[0], m).refresh_mhz as Float) / 1000.0
+]
+
+fun gf_screenshot(o: OverlayState, now: Int) -> OverlayState [
+    let outs = output_list()
+    if outs.len() == 0 [
+        end overlay_push_toast(o, "Brak wyjscia do zrzutu", now, 3000)
+    ]
+    let dir = env_var_or("HOME", "/tmp") + "/Pictures"
+    ensure_dir(dir)
+    let path = dir + "/gameframe-" + clock_format("%Y%m%d-%H%M%S") + ".png"
+    if output_screenshot(outs[0], path) [
+        end overlay_push_toast(o, "Zapisano: " + path, now, 3500)
+    ]
+    end overlay_push_toast(o, "Zrzut ekranu nieudany", now, 3500)
+]
+
+!! Probka telemetrii (co ~1 s).
+fun gf_sample(s: GfLoop, c: GfConfig, card: Str) -> GfLoop [
+    let r = s.clone()
+    let cur = gf_cpu_parse(gf_read_trim("/proc/stat"))
+    let t = telemetry_empty()
+    t.fps = gf_refresh_hz()
+    if c.ov_cpu [
+        t.cpu_usage = gf_cpu_usage(s.cpu, cur)
+    ]
+    if c.ov_ram [
+        let mi = gf_read_trim("/proc/meminfo")
+        t.ram_total = gf_meminfo(mi, "MemTotal")
+        t.ram_used = gf_ram_used(mi)
+    ]
+    if card != "" [
+        let dir = "/sys/class/drm/" + card
+        if c.ov_temp [
+            t.gpu_temp = gf_gpu_temp(dir)
+        ]
+        if c.ov_gpu [
+            t.gpu_usage = gf_gpu_usage(dir)
+            t.vram_used = gf_gpu_vram(dir)
+        ]
+    ]
+    r.cpu = cur
+    r.overlay = overlay_update_telemetry(s.overlay, t)
+    end r
+]
+
+!! Wykonuje akcje skrotu/menu.
+fun gf_do_action(s: GfLoop, name: Str, c: GfConfig, now: Int) -> GfLoop [
+    let r = s.clone()
+    if name == "overlay" or name == "hud" [
+        r.overlay = overlay_toggle(r.overlay)
+    ]
+    if name == "kill" or name == "exit" [
+        r.running = false
+    ]
+    if name == "screenshot" [
+        r.overlay = gf_screenshot(r.overlay, now)
+    ]
+    if name == "resume" [
+        r.overlay = overlay_set_menu(r.overlay, false)
+    ]
+    if gf_starts_with(name, "spawn:") [
+        compositor_spawn(name.slice(6, name.len()))
+    ]
+    if gf_starts_with(name, "spawn ") [
+        compositor_spawn(name.slice(6, name.len()))
+    ]
+    if gf_starts_with(name, "vt:") [
+        r.overlay = overlay_push_toast(r.overlay, "Przelaczanie VT nie jest wspierane", now, 3000)
+    ]
+    end r
+]
+
+fun gf_menu_apply(s: GfLoop, items: List<MenuItem>, c: GfConfig, now: Int) -> GfLoop [
+    let r = s.clone()
+    let it = items[r.overlay.menu_sel].clone()
+    r.overlay = overlay_set_menu(r.overlay, false)
+    end gf_do_action(r, it.action, c, now)
+]
+
+!! Obsluga klawisza (nacisniecie). Gdy menu jest otwarte, steruje nim; inaczej sprawdza skroty.
+fun gf_on_key(s: GfLoop, key: Int, binds: List<Keybinding>, items: List<MenuItem>, c: GfConfig, now: Int) -> GfLoop [
+    let r = s.clone()
+    if r.overlay.menu_open [
+        if key == GF_KEY_UP [
+            r.overlay = overlay_menu_move(r.overlay, -1, items.len())
+        ]
+        if key == GF_KEY_DOWN [
+            r.overlay = overlay_menu_move(r.overlay, 1, items.len())
+        ]
+        if key == GF_KEY_ENTER [
+            r = gf_menu_apply(r, items, c, now)
+        ]
+        if key == GF_KEY_ESC [
+            r.overlay = overlay_set_menu(r.overlay, false)
+        ]
+        end r
+    ]
+    let m = gf_find_action(binds, mods_now(), key)
+    if m != "" [
+        if m == "overlay" [
+            r.overlay = overlay_set_menu(r.overlay, true)
+        ] else [
+            r = gf_do_action(r, m, c, now)
+        ]
+    ]
+    end r
+]
+
+fun gf_find_action(binds: List<Keybinding>, mods: Int, key: Int) -> Str [
+    let a = input_match(binds, mods, key)
+    if a.is_none() [
+        end ""
+    ]
+    end input_action_name(a.unwrap())
+]
+
+!! Glowna funkcja: zwraca kod wyjscia procesu.
+fun gf_run(c: GfConfig) -> Int [
+    if not gf_session_lock() [
+        log("gameframe: sesja juz dziala (PID " + (gf_session_pid() as Str) + ")")
+        end 1
+    ]
+    let g = gpu_detect_primary()
+    if g.is_some() [
+        gpu_log_quirks(g.clone().unwrap())
+    ] else [
+        log("gameframe: nie wykryto GPU - kontynuuje (renderer programowy)")
+    ]
+    let warns = gf_cfg_warnings(c)
+    let wi = 0
+    while wi < warns.len() [
+        log("uwaga:", warns[wi].clone())
+        wi = wi + 1
+    ]
+    gf_apply_env(c, g.clone())
+    let card = ""
+    if g.is_some() [
+        card = gf_card_name(g.clone().unwrap().drm_node)
+    ]
+    let v = volcan_start(gf_build_app(c))
+    if not v.ok [
+        gf_session_unlock()
+        end 1
+    ]
+    let binds = gf_bindings(c)
+    let items = overlay_menu_items(c.steam_cmd)
+    let s = GfLoop(gf_cpu_parse(gf_read_trim("/proc/stat")), overlay_new(), 0, true, 0)
+    s.overlay = overlay_set_visible(s.overlay, c.ov_fps or c.ov_temp or c.ov_gpu or c.ov_cpu or c.ov_ram)
+    while volcan_running(v) and s.running [
+        v = volcan_step(v)
+        let now = clock_now_ms()
+        let k = 0
+        while k < v.events.len() [
+            let ev = v.events[k].clone()
+            if ev.kind == EV_KEY and ev.b == 1 [
+                s = gf_on_key(s, ev.a, binds, items, c, now)
+            ]
+            if ev.kind == EV_SURFACE_MAPPED and surface_role(ev.a) == ROLE_TOPLEVEL [
+                let title = toplevel_title(ev.a)
+                if title == "" [
+                    title = toplevel_app_id(ev.a)
+                ]
+                s.overlay = overlay_push_toast(s.overlay, "Uruchomiono: " + title, now, 2500)
+            ]
+            k = k + 1
+        ]
+        if now - s.last_sample >= 1000 [
+            s = gf_sample(s, c, card)
+            s.last_sample = now
+            if gf_stop_pending() [
+                s.running = false
+            ]
+        ]
+        s.overlay = overlay_expire(s.overlay, now)
+        if s.overlay.menu_open [
+            keyboard_set_focus(0)
+        ]
+        let sz = gf_screen_size()
+        gf_hud_draw(s.overlay, c, sz.w, sz.h)
+        gf_menu_draw(s.overlay, items, sz.w, sz.h)
+        gf_toasts_draw(s.overlay, sz.w, sz.h)
+    ]
+    volcan_finish(v)
+    gf_session_unlock()
+    end s.exit_code
+]
