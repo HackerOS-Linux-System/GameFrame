@@ -1,0 +1,70 @@
+const GF_GRP_HUD: Int = 90
+const GF_GRP_MENU: Int = 91
+const GF_GRP_TOAST: Int = 92
+
+fun gf_hud_draw(o: OverlayState, c: GfConfig, sw: Int, sh: Int) [
+    overlay_clear_group(GF_GRP_HUD)
+    if not o.visible [
+        end
+    ]
+    let lines = overlay_hud_lines(o.telemetry)
+    let row = 18
+    let w = c.ov_w
+    let h = overlay_hud_height(lines.len(), row)
+    let r = overlay_corner_rect(c.position, sw, sh, w, h, 12)
+    overlay_rect_g(GF_GRP_HUD, r.x, r.y, r.w, r.h, overlay_argb(170, 10, 10, 14))
+    let i = 0
+    while i < lines.len() [
+        let ln = lines[i].clone()
+        let y = r.y + 6 + i * row
+        overlay_text(GF_GRP_HUD, r.x + 8, y + 13, 13, ln.color, ln.text)
+        if ln.bar >= 0.0 [
+            let bw = ((w - 16) as Float) * ln.bar
+            overlay_rect_g(GF_GRP_HUD, r.x + 8, y + 15, w - 16, 2, overlay_argb(90, 255, 255, 255))
+            overlay_rect_g(GF_GRP_HUD, r.x + 8, y + 15, bw as Int, 2, ln.color)
+        ]
+        i = i + 1
+    ]
+    end
+]
+
+fun gf_menu_draw(o: OverlayState, items: List<MenuItem>, sw: Int, sh: Int) [
+    overlay_clear_group(GF_GRP_MENU)
+    if not o.menu_open [
+        end
+    ]
+    let w = 360
+    let row = 38
+    let h = 24 + items.len() * row
+    let x0 = (sw - w) / 2
+    let y0 = (sh - h) / 2
+    overlay_rect_g(GF_GRP_MENU, 0, 0, sw, sh, overlay_argb(120, 0, 0, 0))
+    overlay_rect_g(GF_GRP_MENU, x0, y0, w, h, overlay_argb(235, 22, 26, 36))
+    let i = 0
+    while i < items.len() [
+        let y = y0 + 12 + i * row
+        let col = overlay_argb(255, 200, 205, 215)
+        if i == o.menu_sel [
+            overlay_rect_g(GF_GRP_MENU, x0 + 8, y, w - 16, row - 4, overlay_argb(255, 60, 110, 200))
+            col = overlay_argb(255, 255, 255, 255)
+        ]
+        overlay_text(GF_GRP_MENU, x0 + 24, y + 24, 18, col, items[i].label.clone())
+        i = i + 1
+    ]
+    end
+]
+
+fun gf_toasts_draw(o: OverlayState, sw: Int, sh: Int) [
+    overlay_clear_group(GF_GRP_TOAST)
+    let i = 0
+    while i < o.toasts.len() [
+        let t = o.toasts[i].clone()
+        let w = 40 + t.message.len() * 9
+        let x = (sw - w) / 2
+        let y = sh - 70 - i * 44
+        overlay_rect_g(GF_GRP_TOAST, x, y, w, 36, overlay_argb(220, 20, 24, 32))
+        overlay_text(GF_GRP_TOAST, x + 20, y + 24, 16, overlay_argb(255, 235, 238, 245), t.message)
+        i = i + 1
+    ]
+    end
+]
