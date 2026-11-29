@@ -1,0 +1,292 @@
+struct GfConfig [
+    gpu_vendor: Str,
+    drm_device: Str,
+    prime: Bool,
+    prefer_nouveau: Bool,
+    fps_cap: Int,
+    hdr: Bool,
+    vrr: Bool,
+    mode: Str,
+    rotation: Int,
+    scale: Float,
+    exec: Str,
+    steam_cmd: Str,
+    idle_timeout: Int,
+    xwayland: Bool,
+    env: List<Str>,
+    ov_fps: Bool,
+    ov_temp: Bool,
+    ov_gpu: Bool,
+    ov_cpu: Bool,
+    ov_ram: Bool,
+    position: Str,
+    ov_w: Int,
+    ov_h: Int,
+    repeat_delay: Int,
+    repeat_rate: Int,
+    bindings: List<Str>,
+    verbose: Int
+]
+
+fun gf_cfg_default() -> GfConfig [
+    let env: List<Str> = []
+    let binds: List<Str> = []
+    end GfConfig("", "", false, false, 0, false, false, "", 0, 1.0, "", "steam -gamepadui", 0, true, env, true, true, true, true, true, "TopLeft", 220, 130, 400, 30, binds, 0)
+]
+
+fun gf_bool(s: Str, fallback: Bool) -> Bool [
+    let t = gf_lower(gf_unquote(s))
+    if t == "true" or t == "on" or t == "1" or t == "yes" [
+        end true
+    ]
+    if t == "false" or t == "off" or t == "0" or t == "no" [
+        end false
+    ]
+    end fallback
+]
+
+!! Ustawia jeden klucz "sekcja.klucz" (wartosc w postaci tekstu TOML). Nieznany klucz = bez zmian.
+fun gf_cfg_set(c0: GfConfig, key: Str, value: Str) -> GfConfig [
+    let c = c0.clone()
+    let v = gf_trim(value)
+    let s = gf_unquote(v)
+    if key == "gpu.vendor" [
+        c.gpu_vendor = gf_lower(s)
+    ]
+    if key == "gpu.drm_device" [
+        c.drm_device = s
+    ]
+    if key == "gpu.prime" [
+        c.prime = gf_bool(v, c.prime)
+    ]
+    if key == "gpu.prefer_nouveau" [
+        c.prefer_nouveau = gf_bool(v, c.prefer_nouveau)
+    ]
+    if key == "display.fps_cap" [
+        c.fps_cap = gf_int(s, c.fps_cap)
+    ]
+    if key == "display.hdr" [
+        c.hdr = gf_bool(v, c.hdr)
+    ]
+    if key == "display.vrr" [
+        c.vrr = gf_bool(v, c.vrr)
+    ]
+    if key == "display.preferred_mode" [
+        c.mode = s
+    ]
+    if key == "display.rotation" [
+        c.rotation = gf_int(s, c.rotation)
+    ]
+    if key == "display.scale" [
+        c.scale = gf_float(s, c.scale)
+    ]
+    if key == "session.initial_exec" [
+        c.exec = s
+    ]
+    if key == "session.steam_cmd" [
+        c.steam_cmd = s
+    ]
+    if key == "session.idle_timeout" [
+        c.idle_timeout = gf_int(s, c.idle_timeout)
+    ]
+    if key == "session.xwayland" [
+        c.xwayland = gf_bool(v, c.xwayland)
+    ]
+    if key == "overlay.fps_counter" [
+        c.ov_fps = gf_bool(v, c.ov_fps)
+    ]
+    if key == "overlay.gpu_temp" [
+        c.ov_temp = gf_bool(v, c.ov_temp)
+    ]
+    if key == "overlay.gpu_usage" [
+        c.ov_gpu = gf_bool(v, c.ov_gpu)
+    ]
+    if key == "overlay.cpu_usage" [
+        c.ov_cpu = gf_bool(v, c.ov_cpu)
+    ]
+    if key == "overlay.ram_usage" [
+        c.ov_ram = gf_bool(v, c.ov_ram)
+    ]
+    if key == "overlay.position" [
+        c.position = s
+    ]
+    if key == "overlay.width" [
+        c.ov_w = gf_int(s, c.ov_w)
+    ]
+    if key == "overlay.height" [
+        c.ov_h = gf_int(s, c.ov_h)
+    ]
+    if key == "input.repeat_delay" [
+        c.repeat_delay = gf_int(s, c.repeat_delay)
+    ]
+    if key == "input.repeat_rate" [
+        c.repeat_rate = gf_int(s, c.repeat_rate)
+    ]
+    if key == "general.verbose" [
+        c.verbose = gf_int(s, c.verbose)
+    ]
+    if gf_starts_with(key, "session.env.") [
+        c.env.push(gf_unquote(key.slice(12, key.len())) + "=" + s)
+    ]
+    if gf_starts_with(key, "input.bindings.") [
+        c.bindings.push(gf_unquote(key.slice(15, key.len())) + "=" + s)
+    ]
+    end c
+]
+
+!! Usuwa komentarz `# ...` poza cudzyslowem.
+fun gf_strip_comment(line: Str) -> Str [
+    let inq = false
+    let i = 0
+    while i < line.len() [
+        let ch: Str = line.slice(i, i + 1)
+        if ch == "\"" [
+            inq = not inq
+        ]
+        if ch == "#" and not inq [
+            end line.slice(0, i)
+        ]
+        i = i + 1
+    ]
+    end line
+]
+
+!! Jedna linia `klucz = wartosc` w sekcji `section` (inne linie sa pomijane).
+fun gf_cfg_line(c0: GfConfig, section: Str, ln: Str) -> GfConfig [
+    let eq = gf_find(ln, "=", 0)
+    if ln.len() == 0 or eq <= 0 [
+        end c0.clone()
+    ]
+    let kname = gf_trim(ln.slice(0, eq))
+    let val = gf_trim(ln.slice(eq + 1, ln.len()))
+    if section == "" [
+        end gf_cfg_set(c0, kname, val)
+    ]
+    end gf_cfg_set(c0, section + "." + kname, val)
+]
+
+!! Parsuje tekst TOML (sekcje [a], [a.b], pary klucz = wartosc, komentarze #).
+fun gf_cfg_parse(text: Str) -> GfConfig [
+    let c = gf_cfg_default()
+    let section = ""
+    let lines = gf_split(text, "\n")
+    let i = 0
+    while i < lines.len() [
+        let ln: Str = gf_trim(gf_strip_comment(lines[i].clone()))
+        i = i + 1
+        if gf_starts_with(ln, "[") and gf_ends_with(ln, "]") [
+            section = gf_trim(ln.slice(1, ln.len() - 1))
+        ] else [
+            c = gf_cfg_line(c, section, ln)
+        ]
+    ]
+    end c
+]
+
+fun gf_q(s: Str) -> Str [
+    end "\"" + s + "\""
+]
+
+fun gf_onoff(b: Bool) -> Str [
+    if b [
+        end "true"
+    ]
+    end "false"
+]
+
+!! Serializacja do TOML (wynik mozna zapisac i wczytac z powrotem: gf_cfg_parse(gf_cfg_dump(c))).
+fun gf_cfg_dump(c: GfConfig) -> Str [
+    let o: List<Str> = []
+    o.push("[gpu]")
+    o.push("vendor = " + gf_q(c.gpu_vendor))
+    o.push("drm_device = " + gf_q(c.drm_device))
+    o.push("prime = " + gf_onoff(c.prime))
+    o.push("prefer_nouveau = " + gf_onoff(c.prefer_nouveau))
+    o.push("")
+    o.push("[display]")
+    o.push("fps_cap = " + (c.fps_cap as Str))
+    o.push("hdr = " + gf_onoff(c.hdr))
+    o.push("vrr = " + gf_onoff(c.vrr))
+    o.push("preferred_mode = " + gf_q(c.mode))
+    o.push("rotation = " + (c.rotation as Str))
+    o.push("scale = " + gf_fixed(c.scale, 2))
+    o.push("")
+    o.push("[session]")
+    o.push("initial_exec = " + gf_q(c.exec))
+    o.push("steam_cmd = " + gf_q(c.steam_cmd))
+    o.push("idle_timeout = " + (c.idle_timeout as Str))
+    o.push("xwayland = " + gf_onoff(c.xwayland))
+    o.push("")
+    o.push("[session.env]")
+    let i = 0
+    while i < c.env.len() [
+        let kv: Str = c.env[i].clone()
+        let eq = gf_find(kv, "=", 0)
+        o.push(gf_q(kv.slice(0, eq)) + " = " + gf_q(kv.slice(eq + 1, kv.len())))
+        i = i + 1
+    ]
+    o.push("")
+    o.push("[overlay]")
+    o.push("fps_counter = " + gf_onoff(c.ov_fps))
+    o.push("gpu_temp = " + gf_onoff(c.ov_temp))
+    o.push("gpu_usage = " + gf_onoff(c.ov_gpu))
+    o.push("cpu_usage = " + gf_onoff(c.ov_cpu))
+    o.push("ram_usage = " + gf_onoff(c.ov_ram))
+    o.push("position = " + gf_q(c.position))
+    o.push("width = " + (c.ov_w as Str))
+    o.push("height = " + (c.ov_h as Str))
+    o.push("")
+    o.push("[input]")
+    o.push("repeat_delay = " + (c.repeat_delay as Str))
+    o.push("repeat_rate = " + (c.repeat_rate as Str))
+    if c.bindings.len() > 0 [
+        o.push("")
+        o.push("[input.bindings]")
+        let j = 0
+        while j < c.bindings.len() [
+            let kv: Str = c.bindings[j].clone()
+            let eq = gf_find(kv, "=", 0)
+            o.push(gf_q(kv.slice(0, eq)) + " = " + gf_q(kv.slice(eq + 1, kv.len())))
+            j = j + 1
+        ]
+    ]
+    end gf_join(o, "\n") + "\n"
+]
+
+!! Sciezka pliku konfiguracji.
+fun gf_config_path() -> Str [
+    let xdg = env_var_or("XDG_CONFIG_HOME", "")
+    if xdg != "" [
+        end xdg + "/gameframe/config.toml"
+    ]
+    end env_var_or("HOME", "/root") + "/.config/gameframe/config.toml"
+]
+
+fun gf_config_load(path: Str) -> GfConfig [
+    match read_file(path) [
+        Ok(t) -> [
+            end gf_cfg_parse(t)
+        ]
+        Err(_e) -> [
+            end gf_cfg_default()
+        ]
+    ]
+]
+
+!! Lista ostrzezen o ustawieniach, ktorych backend (Louvre) nie potrafi spelnic.
+fun gf_cfg_warnings(c: GfConfig) -> List<Str> [
+    let w: List<Str> = []
+    if c.vrr [
+        w.push("display.vrr: Louvre nie wspiera VRR/Adaptive Sync - ustawienie jest ignorowane")
+    ]
+    if c.hdr [
+        w.push("display.hdr: Louvre nie wspiera HDR - ustawienie jest ignorowane")
+    ]
+    if c.prime [
+        w.push("gpu.prime: wybor GPU (PRIME) nie jest dostepny ze skryptu - uzyj zmiennych DRI_PRIME / WLR-style")
+    ]
+    if c.fps_cap > 0 [
+        w.push("display.fps_cap: kompozytor nie limituje FPS - eksportuje tylko podpowiedzi (DXVK_FRAME_RATE, MANGOHUD_CONFIG)")
+    ]
+    end w
+]
