@@ -1,0 +1,172 @@
+enum IntelGen [
+    IgSandy,
+    IgIvy,
+    IgHaswell,
+    IgBroadwell,
+    IgSkylake,
+    IgKaby,
+    IgCoffee,
+    IgWhiskey,
+    IgCannon,
+    IgIce,
+    IgTiger,
+    IgAlder,
+    IgUnknown
+]
+
+fun intel_gen_from_id(did: Int) -> IntelGen [
+    if gpu_in_list(did, "0102 0106 010A 0112 0116 0122 0126") [
+        end IgSandy
+    ]
+    if gpu_in_list(did, "0152 0156 015A 0162 0166 016A") [
+        end IgIvy
+    ]
+    if gpu_in_list(did, "0402 0406 040A 040B 040E 041E 0416 0422 0426 042A 042B 042E 043B 0D22 0D26 0D2A 0D2B 0D2E 0D32 0D3A") [
+        end IgHaswell
+    ]
+    if gpu_in_list(did, "1602 1606 160A 160B 160D 160E 1612 1616 161A 161B 161D 161E 1622 1626 162A 162B 162D 162E") [
+        end IgBroadwell
+    ]
+    if gpu_in_list(did, "1902 1906 190A 190B 190E 1912 1913 1915 1916 191A 191B 191D 191E 1921 1923 1926 1927 192A 192B 192D 1932 193A 193B 193D") [
+        end IgSkylake
+    ]
+    if gpu_in_list(did, "5902 5906 5908 590A 590B 590E 5912 5913 5915 5916 591A 591B 591C 591D 591E 5921 5923 5926 5927 593B") [
+        end IgKaby
+    ]
+    if gpu_between(did, "3EA0", "3EAF") [
+        end IgWhiskey
+    ]
+    if gpu_in_list(did, "3E90 3E91 3E92 3E93 3E94 3E96 3E98 3E99 3E9A 3E9B 3E9C") [
+        end IgCoffee
+    ]
+    if gpu_in_list(did, "5A40 5A41 5A42 5A49 5A4A 5A50 5A51 5A59 5A5A 5A5C") [
+        end IgCannon
+    ]
+    if gpu_in_list(did, "8A50 8A51 8A52 8A53 8A54 8A56 8A57 8A58 8A59 8A5A 8A5B 8A5C 8A5D 8A70 8A71") [
+        end IgIce
+    ]
+    if gpu_in_list(did, "9A40 9A49 9A59 9A60 9A68 9A70 9A78") [
+        end IgTiger
+    ]
+    if gpu_in_list(did, "4600 4601 4602 4628 462A 4636 4638 463A 4676 4678 467A 46A0 46A1 46A2 46A3 46A6 46A8 46AA 46B0 46B1 46B2 46B3 46C0 46C1 46C2 46C3 46D0 46D1 46D2 4680 4682 4688 468A 4690 4692 4693 46A4 46A5") [
+        end IgAlder
+    ]
+    end IgUnknown
+]
+
+!! Sterownik Mesa OpenGL: crocus dla Gen 6-8, iris dla nowszych.
+fun intel_mesa_driver(g: IntelGen) -> Str [
+    match g [
+        IgSandy -> [
+            end "crocus"
+        ]
+        IgIvy -> [
+            end "crocus"
+        ]
+        IgHaswell -> [
+            end "crocus"
+        ]
+        IgBroadwell -> [
+            end "crocus"
+        ]
+        _ -> [
+            end "iris"
+        ]
+    ]
+]
+
+fun intel_supports_vulkan(g: IntelGen) -> Bool [
+    match g [
+        IgSandy -> [
+            end false
+        ]
+        IgIvy -> [
+            end false
+        ]
+        _ -> [
+            end true
+        ]
+    ]
+]
+
+!! Adaptive Sync: Gen11+ (Ice Lake, Tiger Lake, Alder Lake).
+fun intel_supports_vrr(g: IntelGen) -> Bool [
+    match g [
+        IgIce -> [
+            end true
+        ]
+        IgTiger -> [
+            end true
+        ]
+        IgAlder -> [
+            end true
+        ]
+        _ -> [
+            end false
+        ]
+    ]
+]
+
+fun intel_prefers_xe(g: IntelGen) -> Bool [
+    match g [
+        IgTiger -> [
+            end true
+        ]
+        IgAlder -> [
+            end true
+        ]
+        _ -> [
+            end false
+        ]
+    ]
+]
+
+fun intel_marketing_name(g: IntelGen) -> Str [
+    match g [
+        IgSandy -> [
+            end "Intel HD Graphics (Sandy Bridge, Gen 6)"
+        ]
+        IgIvy -> [
+            end "Intel HD Graphics (Ivy Bridge, Gen 7)"
+        ]
+        IgHaswell -> [
+            end "Intel HD Graphics 4x00 (Haswell, Gen 7.5)"
+        ]
+        IgBroadwell -> [
+            end "Intel HD/Iris Graphics 5x00/6100 (Broadwell, Gen 8)"
+        ]
+        IgSkylake -> [
+            end "Intel HD Graphics 5xx/530 (Skylake, Gen 9)"
+        ]
+        IgKaby -> [
+            end "Intel HD Graphics 620/630 (Kaby Lake, Gen 9.5)"
+        ]
+        IgCoffee -> [
+            end "Intel UHD Graphics 630 (Coffee Lake, Gen 9.5)"
+        ]
+        IgWhiskey -> [
+            end "Intel UHD Graphics 620 (Whiskey Lake, Gen 9.5)"
+        ]
+        IgCannon -> [
+            end "Intel UHD Graphics 620 (Cannon Lake, Gen 10)"
+        ]
+        IgIce -> [
+            end "Intel Iris Plus Graphics G4/G7 (Ice Lake, Gen 11)"
+        ]
+        IgTiger -> [
+            end "Intel Iris Xe / UHD 750 (Tiger Lake, Gen 12)"
+        ]
+        IgAlder -> [
+            end "Intel UHD Graphics 770 (Alder Lake, Gen 12)"
+        ]
+        IgUnknown -> [
+            end "Intel Graphics (unknown generation)"
+        ]
+    ]
+]
+
+fun intel_log_backend(did: Int) [
+    let g = intel_gen_from_id(did)
+    log("[gpu] Intel: " + intel_marketing_name(g) + " mesa=" + intel_mesa_driver(g) + " vulkan=" + (intel_supports_vulkan(g) as Str) + " vrr=" + (intel_supports_vrr(g) as Str) + " xe=" + (intel_prefers_xe(g) as Str))
+    end
+]
