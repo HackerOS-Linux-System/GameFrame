@@ -1,0 +1,15 @@
+[package]
+-> name        => gf-gpu
+-> version     => 0.5.0
+-> description => Wykrywanie GPU (sysfs) i zdolnosci per producent dla GameFrame - bez volcan.
+-> license     => Apache-2.0
+-> lang        => HackerScript
+
+[layout]
+-> lib => lib
+
+[lib]
+-> output => hlib
+
+[build]
+-> link => static
