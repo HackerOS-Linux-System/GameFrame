@@ -1,0 +1,68 @@
+fun gf_runtime_dir() -> Str [
+    let d = env_var_or("XDG_RUNTIME_DIR", "")
+    if d != "" [
+        end d
+    ]
+    end "/tmp"
+]
+
+fun gf_lock_path() -> Str [
+    end gf_runtime_dir() + "/gameframe.lock"
+]
+
+fun gf_stop_path() -> Str [
+    end gf_runtime_dir() + "/gameframe.stop"
+]
+
+fun gf_effective_path() -> Str [
+    end gf_runtime_dir() + "/gameframe.effective.toml"
+]
+
+!! PID biezacego procesu (z /proc/self/stat) albo -1.
+fun gf_self_pid() -> Int [
+    let s = gf_read_trim("/proc/self/stat")
+    let sp = gf_find(s, " ", 0)
+    if sp <= 0 [
+        end -1
+    ]
+    end gf_int(s.slice(0, sp), -1)
+]
+
+fun gf_pid_alive(pid: Int) -> Bool [
+    if pid <= 0 [
+        end false
+    ]
+    end gf_read_trim("/proc/" + (pid as Str) + "/stat").len() > 0
+]
+
+!! PID dzialajacej sesji albo -1 (brak lub przestarzaly lock).
+fun gf_session_pid() -> Int [
+    let pid = gf_read_int(gf_lock_path(), -1)
+    if gf_pid_alive(pid) [
+        end pid
+    ]
+    end -1
+]
+
+fun gf_session_lock() -> Bool [
+    if gf_session_pid() > 0 [
+        end false
+    ]
+    write_file_ok(gf_stop_path(), "")
+    end write_file_ok(gf_lock_path(), (gf_self_pid() as Str))
+]
+
+!! Plik stopu: wartosc niepusta = zadanie zatrzymania. Zerujemy go przy starcie i po odczycie.
+fun gf_stop_request() -> Bool [
+    end write_file_ok(gf_stop_path(), "stop")
+]
+
+fun gf_stop_pending() -> Bool [
+    end gf_read_trim(gf_stop_path()) == "stop"
+]
+
+fun gf_session_unlock() [
+    write_file_ok(gf_lock_path(), "")
+    write_file_ok(gf_stop_path(), "")
+    end
+]
