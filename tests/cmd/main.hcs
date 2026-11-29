@@ -1,0 +1,104 @@
+get <work:util>
+get <work:gpu>
+get <work:input>
+get <work:overlay>
+get <work:conf>
+
+fun check(name: Str, ok: Bool) -> Int [
+    if ok [
+        end 0
+    ]
+    log("FAIL: " + name)
+    end 1
+]
+
+fun amd_is(did: Int, want: AmdFamily) -> Bool [
+    end amd_family_name(amd_family_from_id(did)) == amd_family_name(want)
+]
+
+fun main() [
+    let f = 0
+    f = f + check("trim", gf_trim("  a b \n") == "a b")
+    f = f + check("split", gf_split("a,b,,c", ",").len() == 4)
+    f = f + check("hex", gf_hex("0x67DF", 0) == 26591)
+    f = f + check("float", gf_float("1.25", 0.0) > 1.249 and gf_float("1.25", 0.0) < 1.251)
+    f = f + check("fixed", gf_fixed(59.94, 1) == "59.9")
+    f = f + check("unquote", gf_unquote(" \"TopLeft\" ") == "TopLeft")
+    f = f + check("kv", gf_kv_get("DRIVER=amdgpu\nPCI_ID=1002:67DF", "PCI_ID") == "1002:67DF")
+    !! AMD - naprawiona klasyfikacja (stara dawala SI dla kazdego 0x67xx)
+    f = f + check("amd polaris rx480", amd_is(gf_hex("67DF", 0), AmdPolaris))
+    f = f + check("amd hawaii r9 290x", amd_is(gf_hex("67B0", 0), AmdCIK))
+    f = f + check("amd tahiti", amd_is(gf_hex("679A", 0), AmdSI))
+    f = f + check("amd tonga", amd_is(gf_hex("6939", 0), AmdVI))
+    f = f + check("amd vega10", amd_is(gf_hex("687F", 0), AmdVega))
+    f = f + check("amd navi10", amd_is(gf_hex("731F", 0), AmdNavi))
+    f = f + check("amd navi21", amd_is(gf_hex("73BF", 0), AmdNavi))
+    f = f + check("amd evergreen", amd_is(gf_hex("68B8", 0), AmdTera))
+    f = f + check("amd unknown", amd_is(gf_hex("FFFF", 0), AmdUnknown))
+    f = f + check("amd si radeon", not amd_uses_amdgpu(AmdSI))
+    f = f + check("amd polaris amdgpu", amd_uses_amdgpu(AmdPolaris))
+    !! Intel
+    f = f + check("intel skylake", intel_marketing_name(intel_gen_from_id(gf_hex("1912", 0))) == intel_marketing_name(IgSkylake))
+    f = f + check("intel coffee", intel_marketing_name(intel_gen_from_id(gf_hex("3E92", 0))) == intel_marketing_name(IgCoffee))
+    f = f + check("intel whiskey", intel_marketing_name(intel_gen_from_id(gf_hex("3EA0", 0))) == intel_marketing_name(IgWhiskey))
+    f = f + check("intel alder", intel_marketing_name(intel_gen_from_id(gf_hex("4680", 0))) == intel_marketing_name(IgAlder))
+    f = f + check("intel vrr gen11", intel_supports_vrr(IgIce))
+    f = f + check("intel no vrr skylake", not intel_supports_vrr(IgSkylake))
+    f = f + check("intel crocus", intel_mesa_driver(IgHaswell) == "crocus")
+    f = f + check("caps intel skylake vrr", not gpu_probe_caps(GvIntel, "i915", gf_hex("1912", 0)).vrr)
+    f = f + check("caps intel tiger vrr", gpu_probe_caps(GvIntel, "i915", gf_hex("9A49", 0)).vrr)
+    f = f + check("caps amd amdgpu hdr", gpu_probe_caps(GvAmd, "amdgpu", 0).hdr)
+    f = f + check("caps amd radeon no hdr", not gpu_probe_caps(GvAmd, "radeon", 0).hdr)
+    f = f + check("hex4", gpu_hex4(26591) == "67df")
+    f = f + check("vendor parse", gpu_vendor_name(gpu_vendor_parse("NVIDIA").unwrap()) == "nvidia")
+    f = f + check("vendor pci", gpu_vendor_name(gpu_vendor_from_pci(4098).unwrap()) == "amd")
+    !! input
+    f = f + check("chord super+esc", input_parse_chord("Super+Escape").unwrap().mods == 8)
+    f = f + check("chord ctrl+alt+bs", input_parse_chord("Ctrl+Alt+BackSpace").unwrap().key == 14)
+    f = f + check("chord zly", input_parse_chord("Foo+x").is_none())
+    f = f + check("match overlay", input_action_name(input_match(input_default_bindings(), 8, 1).unwrap()) == "overlay")
+    f = f + check("f2 wolny", input_match(input_default_bindings(), 0, 60).is_none())
+    f = f + check("action vt", input_action_name(input_parse_action("vt:2").unwrap()) == "vt:2")
+    f = f + check("action spawn", input_action_name(input_parse_action("spawn:foot -e htop").unwrap()) == "spawn:foot -e htop")
+    !! overlay
+    let o = overlay_new()
+    o = overlay_push_toast(o, "a", 1000, 3000)
+    o = overlay_push_toast(o, "b", 1000, 500)
+    f = f + check("toast zyje", overlay_toast_count(overlay_expire(o, 1400)) == 2)
+    f = f + check("toast wygasa", overlay_toast_count(overlay_expire(o, 1600)) == 1)
+    f = f + check("toast limit", overlay_toast_count(overlay_push_toast(overlay_push_toast(overlay_push_toast(overlay_push_toast(overlay_push_toast(o, "c", 0, 9), "d", 0, 9), "e", 0, 9), "f", 0, 9), "g", 0, 9)) == 4)
+    f = f + check("menu zawija", overlay_menu_move(overlay_new(), -1, 5).menu_sel == 4)
+    f = f + check("hud rect prawy dol", overlay_corner_rect("BottomRight", 1920, 1080, 200, 100, 8).x == 1712)
+    f = f + check("hud bez sensorow", overlay_hud_lines(telemetry_empty()).len() == 1)
+    f = f + check("hud kolor fps", overlay_fps_color(60.0) == overlay_argb(255, 80, 200, 80))
+    !! conf
+    let cfg = gf_cfg_parse("[display]\nfps_cap = 60 # limit\nvrr = true\nscale = 1.5\n[session.env]\n\"FOO\" = \"bar\"\n[input.bindings]\n\"Super+Escape\" = \"overlay\"\n[overlay]\nposition = \"BottomRight\"\n")
+    f = f + check("cfg fps", cfg.fps_cap == 60)
+    f = f + check("cfg vrr", cfg.vrr)
+    f = f + check("cfg scale", cfg.scale > 1.49 and cfg.scale < 1.51)
+    f = f + check("cfg env", cfg.env.len() == 1 and cfg.env[0] == "FOO=bar")
+    f = f + check("cfg bind", cfg.bindings.len() == 1 and cfg.bindings[0] == "Super+Escape=overlay")
+    f = f + check("cfg pos", cfg.position == "BottomRight")
+    f = f + check("cfg domyslne", gf_cfg_default().repeat_rate == 30 and not gf_cfg_default().vrr)
+    let rt = gf_cfg_parse(gf_cfg_dump(cfg))
+    f = f + check("cfg roundtrip", rt.fps_cap == 60 and rt.env.len() == 1 and rt.bindings.len() == 1 and rt.position == "BottomRight")
+    f = f + check("cfg override", gf_cfg_set(cfg, "display.fps_cap", "144").fps_cap == 144)
+    f = f + check("cfg ostrzezenia", gf_cfg_warnings(cfg).len() == 2)
+    let c1 = gf_cpu_parse("cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 1 1 1 1")
+    let c2 = gf_cpu_parse("cpu  200 0 200 750 150 0 0 0 0 0")
+    f = f + check("cpu total", c1.total == 1000 and c1.idle == 800)
+    f = f + check("cpu usage", gf_cpu_usage(c1, c2) > 66.5 and gf_cpu_usage(c1, c2) < 66.8)
+    f = f + check("cpu brak danych", gf_cpu_usage(c1, c1) < 0.0)
+    f = f + check("meminfo", gf_meminfo("MemTotal:  16384000 kB\nMemAvailable: 8192000 kB", "MemTotal") == 16000)
+    f = f + check("ram used", gf_ram_used("MemTotal:  16384000 kB\nMemAvailable: 8192000 kB") == 8000)
+    f = f + check("card name", gf_card_name("/dev/dri/card1") == "card1")
+    f = f + check("ema", gf_ema(0.0, 60.0, 0.1) == 60.0)
+    f = f + check("self pid", gf_self_pid() > 0)
+    f = f + check("pid martwy", not gf_pid_alive(99999999))
+    let all = gpu_detect_all()
+    log("wykryte GPU w tym srodowisku: " + (all.len() as Str))
+    log("failures: " + (f as Str))
+    if f > 0 [
+        exit(1)
+    ]
+]
