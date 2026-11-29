@@ -1,0 +1,104 @@
+enum AmdFamily [
+    AmdTera,
+    AmdSI,
+    AmdCIK,
+    AmdVI,
+    AmdPolaris,
+    AmdVega,
+    AmdNavi,
+    AmdUnknown
+]
+
+fun amd_family_from_id(did: Int) -> AmdFamily [
+    !! Polaris (GCN4): Polaris10 67C0-67DF, Polaris11 67E0-67EF, 67FF, Polaris12 6980-699F.
+    if gpu_between(did, "67C0", "67EF") or did == gf_hex("67FF", 0) or gpu_between(did, "6980", "699F") [
+        end AmdPolaris
+    ]
+    !! Sea Islands (GCN2): Hawaii 67A0-67BF, Bonaire 6640-665F, Kaveri/Kabini/Mullins.
+    if gpu_between(did, "67A0", "67BF") or gpu_between(did, "6640", "665F") or gpu_between(did, "1304", "131D") or gpu_between(did, "9830", "983F") or gpu_between(did, "9850", "985F") [
+        end AmdCIK
+    ]
+    !! Southern Islands (GCN1): Tahiti 6780-679F, Pitcairn/Cape Verde 6800-683F, Oland 6600-663F, Hainan 6660-667F.
+    if gpu_between(did, "6780", "679F") or gpu_between(did, "6800", "683F") or gpu_between(did, "6600", "663F") or gpu_between(did, "6660", "667F") [
+        end AmdSI
+    ]
+    !! Volcanic Islands (GCN3): Iceland/Topaz 6900-691F, Tonga 6920-693F, Fiji 7300, Carrizo 9870-9877.
+    if gpu_between(did, "6900", "693F") or did == gf_hex("7300", 0) or gpu_between(did, "9870", "9877") [
+        end AmdVI
+    ]
+    !! Vega (GCN5): Vega10 6860-687F, Vega20 66A0-66AF, Raven/Picasso 15D8, 15DD, Renoir 1636.
+    if gpu_between(did, "6860", "687F") or gpu_between(did, "66A0", "66AF") or gpu_in_list(did, "15D8 15DD 1636") [
+        end AmdVega
+    ]
+    !! RDNA: Navi10/12/14 7310-734F, Navi21-24 73A0-73FF, Navi31 7440-747F, Navi33 7480-74FF.
+    if gpu_between(did, "7310", "734F") or gpu_between(did, "73A0", "73FF") or gpu_between(did, "7440", "74FF") [
+        end AmdNavi
+    ]
+    !! TeraScale: Evergreen 6880-68FF, Northern Islands 6700-677F (HD 5000/6000).
+    if gpu_between(did, "6880", "68FF") or gpu_between(did, "6700", "677F") [
+        end AmdTera
+    ]
+    end AmdUnknown
+]
+
+fun amd_family_name(f: AmdFamily) -> Str [
+    match f [
+        AmdTera -> [
+            end "TeraScale (HD 5000/6000)"
+        ]
+        AmdSI -> [
+            end "Southern Islands (GCN1)"
+        ]
+        AmdCIK -> [
+            end "Sea Islands (GCN2)"
+        ]
+        AmdVI -> [
+            end "Volcanic Islands (GCN3)"
+        ]
+        AmdPolaris -> [
+            end "Polaris (GCN4)"
+        ]
+        AmdVega -> [
+            end "Vega (GCN5)"
+        ]
+        AmdNavi -> [
+            end "Navi (RDNA)"
+        ]
+        AmdUnknown -> [
+            end "nieznana rodzina AMD"
+        ]
+    ]
+]
+
+!! Czy rodzina domyslnie dziala na sterowniku amdgpu (SI/CIK/TeraScale: radeon).
+fun amd_uses_amdgpu(f: AmdFamily) -> Bool [
+    match f [
+        AmdTera -> [
+            end false
+        ]
+        AmdSI -> [
+            end false
+        ]
+        AmdCIK -> [
+            end false
+        ]
+        _ -> [
+            end true
+        ]
+    ]
+]
+
+!! Loguje ostrzezenia specyficzne dla rodziny (odpowiednik apply_quirks).
+fun amd_log_quirks(f: AmdFamily, driver: Str) [
+    if not amd_uses_amdgpu(f) and driver != "amdgpu" [
+        elog("[gpu] AMD " + amd_family_name(f) + ": sterownik radeon - brak HDR i planow overlay (amdgpu wymaga amdgpu.si_support/cik_support=1)")
+    ] else [
+        log("[gpu] AMD " + amd_family_name(f) + ": sterownik " + driver)
+    ]
+    end
+]
+
+!! Czy zainstalowany jest sterownik Vulkan RADV.
+fun amd_check_radv() -> Bool [
+    end path_exists("/usr/share/vulkan/icd.d/radeon_icd.x86_64.json") or path_exists("/usr/share/vulkan/icd.d/radeon_icd.i686.json") or path_exists("/usr/share/vulkan/icd.d/radeon_icd.json")
+]
