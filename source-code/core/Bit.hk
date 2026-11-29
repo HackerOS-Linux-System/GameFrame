@@ -1,0 +1,18 @@
+[package]
+-> name        => gf-core
+-> version     => 0.5.0
+-> description => Kompozytor GameFrame: petla na volcan/Louvre, HUD, menu, skroty, sesja.
+-> license     => Apache-2.0
+-> lang        => HackerScript
+
+[layout]
+-> lib => lib
+
+[lib]
+-> output => hlib
+
+[build]
+-> link => static
+
+[dependencies]
+-> volcan => newest
